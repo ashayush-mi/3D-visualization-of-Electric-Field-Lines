@@ -1,0 +1,2153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D Electric Field Lines — Mathematical & Physics Visualizer</title>
+    <!-- Tailwind CSS for responsive layout and modern scientific UI -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r128 for 3D WebGL rendering -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Inter and JetBrains Mono fonts for clean typography and numerical readouts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+    <style>
+        /* Base typography and full-viewport non-scrolling canvas container */
+        :root {
+            color-scheme: dark;
+        }
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #060a14;
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            color: #e2e8f0;
+        }
+
+        /* Subtle radial lab-space backdrop behind WebGL canvas */
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle at 50% 45%, #111b33 0%, #070c18 65%, #04070f 100%);
+            touch-action: none;
+            cursor: grab;
+        }
+        #canvas-container:active {
+            cursor: grabbing;
+        }
+
+        /* Frosted glass scientific panels */
+        .glass-panel {
+            background: rgba(10, 16, 30, 0.82);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(148, 163, 184, 0.18);
+            box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+        }
+
+        /* Publication-grade inline math typography (no external math font dependencies) */
+        .math {
+            font-family: 'Cambria Math', 'Georgia', 'Times New Roman', serif;
+            font-style: italic;
+            letter-spacing: 0.01em;
+        }
+        .math-rm {
+            font-style: normal;
+        }
+        .vec {
+            position: relative;
+            display: inline-block;
+            font-style: italic;
+            font-weight: 600;
+            padding-top: 0.15em;
+        }
+        .vec::before {
+            content: '→';
+            position: absolute;
+            top: -0.48em;
+            left: 50%;
+            transform: translateX(-50%) scaleX(0.85);
+            font-size: 0.68em;
+            font-style: normal;
+            font-weight: 400;
+            line-height: 1;
+            opacity: 0.92;
+        }
+        .uvec {
+            position: relative;
+            display: inline-block;
+            font-style: italic;
+            font-weight: 600;
+            padding-top: 0.15em;
+        }
+        .uvec::before {
+            content: 'ˆ';
+            position: absolute;
+            top: -0.35em;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 0.85em;
+            font-style: normal;
+            line-height: 1;
+        }
+        .frac {
+            display: inline-flex;
+            flex-direction: column;
+            align-items: center;
+            vertical-align: middle;
+            margin: 0 0.22em;
+            font-size: 0.88em;
+            line-height: 1.1;
+        }
+        .frac > span:first-child {
+            border-bottom: 1px solid rgba(226, 232, 240, 0.75);
+            padding: 0 0.25em 0.12em;
+        }
+        .frac > span:last-child {
+            padding: 0.12em 0.25em 0;
+        }
+
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Custom sleek sliders */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 5px;
+            border-radius: 999px;
+            background: rgba(148, 163, 184, 0.25);
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 15px;
+            height: 15px;
+            border-radius: 50%;
+            background: #38bdf8;
+            border: 2px solid #0f172a;
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);
+            cursor: pointer;
+            transition: transform 0.12s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.18);
+        }
+        input[type="range"].amber-slider::-webkit-slider-thumb {
+            background: #fbbf24;
+            box-shadow: 0 0 10px rgba(251, 191, 36, 0.75);
+        }
+
+        /* 3D projected labels */
+        .label-3d {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            user-select: none;
+            white-space: nowrap;
+            font-size: 11px;
+            font-weight: 600;
+            padding: 2px 7px;
+            border-radius: 999px;
+            background: rgba(7, 12, 24, 0.82);
+            border: 1px solid rgba(148, 163, 184, 0.28);
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+            transition: opacity 0.12s ease;
+        }
+
+        /* Custom subtle scrollbar for panels */
+        .panel-scroll::-webkit-scrollbar {
+            width: 5px;
+        }
+        .panel-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .panel-scroll::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.25);
+            border-radius: 999px;
+        }
+    </style>
+</head>
+<body>
+    <!-- Full-viewport 3D WebGL Canvas -->
+    <div id="canvas-container" aria-label="Interactive 3D Electric Field Visualization"></div>
+
+    <!-- Projected 3D Labels Overlay -->
+    <div id="labels-layer" class="fixed inset-0 pointer-events-none overflow-hidden z-10"></div>
+
+    <!-- Error / Status Toast (replaces alert()) -->
+    <div id="status-toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 hidden glass-panel px-4 py-2.5 rounded-xl text-sm text-amber-200 border-amber-400/40 max-w-md text-center"></div>
+
+    <!-- Top Navigation Bar -->
+    <header class="fixed top-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <!-- Brand & Title -->
+        <div class="glass-panel rounded-2xl px-3.5 py-2 flex items-center gap-2.5 pointer-events-auto">
+            <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-rose-500 via-violet-500 to-sky-400 flex items-center justify-center shadow-lg shadow-sky-500/20 shrink-0">
+                <svg class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                    <circle cx="6" cy="12" r="3"></circle>
+                    <circle cx="18" cy="12" r="3"></circle>
+                    <path d="M9 12h6M7.8 9.5C10 6 14 6 16.2 9.5M7.8 14.5C10 18 14 18 16.2 14.5" stroke-linecap="round"></path>
+                </svg>
+            </div>
+            <div class="leading-tight">
+                <h1 class="text-sm font-bold text-white tracking-tight">Electric Field Lines in 3D</h1>
+                <p class="text-[11px] text-slate-400 hidden sm:block">Coulomb’s Law, Vector Superposition &amp; Tangent Geometry</p>
+            </div>
+        </div>
+
+        <!-- Structured 4-Stage Learning Tabs -->
+        <nav class="glass-panel rounded-2xl p-1 flex items-center gap-1 pointer-events-auto overflow-x-auto max-w-full" aria-label="Learning Modules">
+            <button data-stage="1" class="stage-btn px-3 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap text-slate-300 hover:text-white hover:bg-slate-800/70">
+                1. Origin &amp; Flux
+            </button>
+            <button data-stage="2" class="stage-btn px-3 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap bg-sky-500/20 text-sky-300 border border-sky-400/40 shadow-inner">
+                2. Tangent Rule
+            </button>
+            <button data-stage="3" class="stage-btn px-3 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap text-slate-300 hover:text-white hover:bg-slate-800/70">
+                3. 3D Topologies
+            </button>
+            <button data-stage="4" class="stage-btn px-3 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap text-slate-300 hover:text-white hover:bg-slate-800/70">
+                4. 3D Lab
+            </button>
+        </nav>
+
+        <!-- Camera Quick Controls -->
+        <div class="glass-panel rounded-2xl p-1 hidden lg:flex items-center gap-1 pointer-events-auto">
+            <button id="btn-view-iso" class="px-2.5 py-1.5 rounded-xl text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition" title="3D Isometric Perspective">3D Iso</button>
+            <button id="btn-view-xy" class="px-2.5 py-1.5 rounded-xl text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition" title="Textbook XY Front View">XY Plane</button>
+            <button id="btn-view-top" class="px-2.5 py-1.5 rounded-xl text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition" title="Top XZ View">Top XZ</button>
+            <div class="w-px h-4 bg-slate-700 mx-0.5"></div>
+            <button id="btn-auto-orbit" class="px-2.5 py-1.5 rounded-xl text-[11px] font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition flex items-center gap-1" title="Toggle Slow Camera Rotation">
+                <span id="orbit-dot" class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+                Orbit
+            </button>
+        </div>
+    </header>
+
+    <!-- Mobile Drawer Toggles (Visible on small screens) -->
+    <div class="fixed bottom-4 left-3 right-3 z-30 flex items-center justify-between gap-2 lg:hidden pointer-events-none">
+        <button id="mobile-toggle-theory" class="pointer-events-auto glass-panel px-4 py-2.5 rounded-2xl text-xs font-semibold text-sky-300 border-sky-400/30 flex items-center gap-2 shadow-lg">
+            <span>Physics &amp; Math</span>
+        </button>
+        <button id="mobile-toggle-controls" class="pointer-events-auto glass-panel px-4 py-2.5 rounded-2xl text-xs font-semibold text-amber-300 border-amber-400/30 flex items-center gap-2 shadow-lg">
+            <span>3D Controls</span>
+        </button>
+    </div>
+
+    <!-- Left Floating Panel: Structured Physics & Mathematical Foundations -->
+    <aside id="theory-panel" class="fixed top-20 bottom-16 lg:bottom-5 left-3 z-20 w-[calc(100vw-1.5rem)] sm:w-88 md:w-96 max-w-[370px] glass-panel rounded-2xl flex flex-col overflow-hidden transition-all duration-300 -translate-x-[120%] lg:translate-x-0">
+        <!-- Panel Header -->
+        <div class="px-4 py-3 border-b border-slate-700/50 flex items-center justify-between bg-slate-900/40">
+            <div>
+                <span id="stage-badge" class="text-[10px] font-bold uppercase tracking-wider text-sky-400">Module 2 of 4</span>
+                <h2 id="stage-title" class="text-sm font-bold text-white mt-0.5">Tangent Rule &amp; Vector Superposition</h2>
+            </div>
+            <button id="close-theory-mobile" class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
+        </div>
+
+        <!-- Scrollable Educational Content -->
+        <div class="p-4 overflow-y-auto panel-scroll space-y-3.5 text-xs leading-relaxed text-slate-300 flex-1">
+            <!-- Core Equation Box -->
+            <div id="equation-box" class="rounded-xl bg-slate-950/75 border border-sky-500/25 p-3 text-center">
+                <!-- Populated dynamically per stage -->
+            </div>
+
+            <!-- Concise Conceptual Explanation -->
+            <div id="concept-body" class="space-y-2.5">
+                <!-- Populated dynamically per stage -->
+            </div>
+
+            <!-- Live Test Charge Probe Telemetry (Mathematical Proof in Real Time) -->
+            <div id="telemetry-card" class="rounded-xl bg-slate-900/80 border border-slate-700/60 p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-semibold text-amber-300 flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                        Live Probe <span class="math">P</span> (<span class="math">x, y, z</span>)
+                    </span>
+                    <span id="tele-coords" class="mono text-[10px] text-slate-400">(0.0, 0.0, 0.0) cm</span>
+                </div>
+
+                <!-- Component Breakdown -->
+                <div id="tele-components" class="space-y-1 text-[11px] border-t border-slate-800 pt-2">
+                    <!-- Dynamic component vectors -->
+                </div>
+
+                <!-- Resultant & Tangent Proof -->
+                <div class="border-t border-slate-800 pt-2 grid grid-cols-2 gap-2">
+                    <div class="bg-slate-950/60 rounded-lg p-2 border border-amber-400/20">
+                        <div class="text-[10px] text-slate-400">Resultant |<span class="vec">E</span><sub>net</sub>|</div>
+                        <div id="tele-enet" class="mono text-xs font-semibold text-amber-300 mt-0.5">0.00 MN/C</div>
+                    </div>
+                    <div class="bg-slate-950/60 rounded-lg p-2 border border-emerald-400/20">
+                        <div class="text-[10px] text-slate-400">Tangent Match <span class="uvec">T</span>·<span class="uvec">E</span></div>
+                        <div id="tele-align" class="mono text-xs font-semibold text-emerald-300 mt-0.5">1.0000</div>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between text-[10px] text-slate-400 pt-0.5">
+                    <span>Electric Potential <span class="math">V</span>(<span class="math">P</span>):</span>
+                    <span id="tele-potential" class="mono text-sky-300 font-medium">0.0 kV</span>
+                </div>
+            </div>
+
+            <!-- Visual Color Legend -->
+            <div class="rounded-xl bg-slate-900/50 border border-slate-800 p-2.5 grid grid-cols-2 gap-y-1.5 gap-x-2 text-[11px]">
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-rose-500 shadow shadow-rose-500/50 shrink-0"></span>
+                    <span class="text-slate-300">+<span class="math">q</span> Source / <span class="vec">E</span><sub>+</sub></span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-sky-400 shadow shadow-sky-400/50 shrink-0"></span>
+                    <span class="text-slate-300">−<span class="math">q</span> Sink / <span class="vec">E</span><sub>−</sub></span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow shadow-amber-400/50 shrink-0"></span>
+                    <span class="text-slate-300">Resultant <span class="vec">E</span><sub>net</sub></span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-0.5 bg-emerald-400 shrink-0"></span>
+                    <span class="text-slate-300">Tangent / Equipot.</span>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Right Floating Panel: Interactive 3D Controls -->
+    <aside id="controls-panel" class="fixed top-20 bottom-16 lg:bottom-auto lg:max-h-[calc(100vh-6.5rem)] right-3 z-20 w-[calc(100vw-1.5rem)] sm:w-80 glass-panel rounded-2xl flex flex-col overflow-hidden transition-all duration-300 translate-x-[120%] lg:translate-x-0">
+        <!-- Panel Header -->
+        <div class="px-4 py-3 border-b border-slate-700/50 flex items-center justify-between bg-slate-900/40">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-200">Interactive 3D Controls</h2>
+            <button id="close-controls-mobile" class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
+        </div>
+
+        <div class="p-4 overflow-y-auto panel-scroll space-y-4 text-xs">
+            <!-- Section A: Tangent Probe Controls -->
+            <div id="ctrl-probe-section" class="space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <span class="font-semibold text-amber-300">Test Charge Probe <span class="math">P</span></span>
+                    <div class="flex items-center gap-1.5">
+                        <button id="btn-probe-play" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/30 font-semibold text-[11px] transition">
+                            Pause
+                        </button>
+                        <button id="btn-next-line" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600/50 text-[11px] transition" title="Switch to another 3D field line">
+                            Next Line
+                        </button>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+                        <span>Arc Position (<span class="math">s</span> along line)</span>
+                        <span id="val-probe-s" class="mono text-amber-300">45%</span>
+                    </div>
+                    <input id="slider-probe-s" type="range" min="0.08" max="0.92" step="0.005" value="0.45" class="w-full amber-slider">
+                </div>
+                <label class="flex items-center justify-between cursor-pointer py-0.5">
+                    <span class="text-slate-300">Show Vector Parallelogram</span>
+                    <input id="chk-parallelogram" type="checkbox" checked class="accent-amber-400 w-4 h-4 rounded">
+                </label>
+            </div>
+
+            <!-- Section B: Charge Configuration (Stage-dependent) -->
+            <div id="ctrl-config-section" class="space-y-2.5 pt-3 border-t border-slate-700/50">
+                <span class="font-semibold text-sky-300 block">Charge Configuration</span>
+
+                <!-- Stage 1 Sign Toggle -->
+                <div id="ctrl-single-sign" class="hidden grid grid-cols-2 gap-1.5">
+                    <button id="btn-pos-charge" class="py-1.5 rounded-xl text-xs font-semibold bg-rose-500/25 text-rose-200 border border-rose-400/50 transition">+q (Originate)</button>
+                    <button id="btn-neg-charge" class="py-1.5 rounded-xl text-xs font-semibold bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">−q (Terminate)</button>
+                </div>
+
+                <!-- Stage 3/4 Topology Presets -->
+                <div id="ctrl-presets" class="grid grid-cols-2 gap-1.5">
+                    <button data-preset="dipole" class="preset-btn py-1.5 px-2 rounded-xl text-[11px] font-semibold bg-sky-500/25 text-sky-200 border border-sky-400/50 transition">Dipole (+q, −q)</button>
+                    <button data-preset="like" class="preset-btn py-1.5 px-2 rounded-xl text-[11px] font-semibold bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">Like (+q, +q)</button>
+                    <button data-preset="unequal" class="preset-btn py-1.5 px-2 rounded-xl text-[11px] font-semibold bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">Unequal (+2q, −q)</button>
+                    <button data-preset="quadrupole" class="preset-btn py-1.5 px-2 rounded-xl text-[11px] font-semibold bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">3D Quadrupole</button>
+                </div>
+
+                <!-- Magnitude & Separation Sliders (Stage 2, 4) -->
+                <div id="ctrl-sliders" class="space-y-2.5 pt-1">
+                    <div>
+                        <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+                            <span>Charge <span class="math">q</span><sub>1</sub></span>
+                            <span id="val-q1" class="mono text-rose-300">+10 μC</span>
+                        </div>
+                        <input id="slider-q1" type="range" min="-20" max="20" step="5" value="10" class="w-full">
+                    </div>
+                    <div id="wrap-q2">
+                        <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+                            <span>Charge <span class="math">q</span><sub>2</sub></span>
+                            <span id="val-q2" class="mono text-sky-300">−10 μC</span>
+                        </div>
+                        <input id="slider-q2" type="range" min="-20" max="20" step="5" value="-10" class="w-full">
+                    </div>
+                    <div id="wrap-sep">
+                        <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+                            <span>Separation <span class="math">d</span></span>
+                            <span id="val-sep" class="mono text-slate-200">10.0 cm</span>
+                        </div>
+                        <input id="slider-sep" type="range" min="6" max="16" step="0.5" value="10" class="w-full">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section C: 3D Visualization Layers -->
+            <div class="space-y-2 pt-3 border-t border-slate-700/50">
+                <span class="font-semibold text-slate-200 block">3D Spatial Layers</span>
+
+                <!-- 2D Slice vs Full 3D Toggle -->
+                <div class="grid grid-cols-2 gap-1.5 pb-1">
+                    <button id="btn-mode-3d" class="py-1.5 rounded-xl text-[11px] font-semibold bg-indigo-500/30 text-indigo-200 border border-indigo-400/50 transition">Full 3D Space</button>
+                    <button id="btn-mode-2d" class="py-1.5 rounded-xl text-[11px] font-semibold bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">2D Textbook Slice</button>
+                </div>
+
+                <label class="flex items-center justify-between cursor-pointer py-0.5">
+                    <span class="text-slate-300">Flow Pulses (+ → −)</span>
+                    <input id="chk-pulses" type="checkbox" checked class="accent-sky-400 w-4 h-4 rounded">
+                </label>
+                <label class="flex items-center justify-between cursor-pointer py-0.5">
+                    <span class="text-slate-300">3D Vector Field Lattice</span>
+                    <input id="chk-lattice" type="checkbox" class="accent-sky-400 w-4 h-4 rounded">
+                </label>
+                <label class="flex items-center justify-between cursor-pointer py-0.5">
+                    <span class="text-slate-300">Equipotential Slices (<span class="math">E</span> ⊥ <span class="math">V</span>)</span>
+                    <input id="chk-equipot" type="checkbox" class="accent-emerald-400 w-4 h-4 rounded">
+                </label>
+                <label class="flex items-center justify-between cursor-pointer py-0.5">
+                    <span class="text-slate-300">3D Labels &amp; Axes</span>
+                    <input id="chk-labels" type="checkbox" checked class="accent-sky-400 w-4 h-4 rounded">
+                </label>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Bottom Interactive Hint Pill (Desktop) -->
+    <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 hidden lg:flex items-center gap-3 glass-panel px-4 py-1.5 rounded-full text-[11px] text-slate-400 pointer-events-none">
+        <span><strong class="text-slate-200">Drag</strong> to orbit 3D space</span>
+        <span class="text-slate-600">•</span>
+        <span><strong class="text-slate-200">Scroll</strong> to zoom</span>
+        <span class="text-slate-600">•</span>
+        <span><strong class="text-amber-300">Gold Vector</strong> = Resultant <span class="vec">E</span> tangent to field line</span>
+    </div>
+
+    <script>
+    (function () {
+        'use strict';
+
+        /* =========================================================================
+         * 1. PHYSICAL CONSTANTS, UNITS & APPLICATION STATE
+         * =========================================================================
+         * Spatial scaling: 1 Three.js world unit = 2.0 cm (0.02 m)
+         * Charge units: microcoulombs (μC = 1e-6 C)
+         * Coulomb constant: k_e = 1 / (4πε₀) = 8.98755e9 N·m²/C²
+         */
+        const CM_PER_UNIT = 2.0;
+        const M_PER_UNIT = 0.02;
+        const K_COULOMB = 8.98755e9; // N m^2 C^-2
+
+        const state = {
+            stage: 2,                 // Start on Stage 2 (The Core Tangent Rule!)
+            preset: 'dipole',         // 'single', 'dipole', 'like', 'unequal', 'quadrupole'
+            singleSign: 1,            // +1 or -1 for Stage 1
+            q1: 10,                   // μC
+            q2: -10,                  // μC
+            separationCm: 10.0,       // cm (matches classic dipole example)
+            mode3D: true,             // Full 3D space vs 2D XY textbook slice
+            showParallelogram: true,
+            showPulses: true,
+            showLattice: false,
+            showEquipotential: false,
+            showLabels: true,
+            autoOrbit: false,
+            probePlaying: true,
+            probeS: 0.44,             // Normalized arc parameter along featured field line [0.08, 0.92]
+            featuredLineIdx: 0,       // Index of chosen field line for the tangent probe
+            charges: [],              // Array of { pos: THREE.Vector3, q: number, label: string }
+            fieldLines: [],           // Array of { points: THREE.Vector3[], arcLengths: number[], totalLen: number, connectsBoth: boolean }
+            pulseMarkers: []          // Animated light pulses riding along field lines
+        };
+
+        /* =========================================================================
+         * 2. PEDAGOGICAL CURRICULUM CONTENT (Structured 4-Stage Explanation)
+         * ========================================================================= */
+        const STAGE_CONTENT = {
+            1: {
+                badge: 'Module 1 of 4 • Single Point Charge',
+                title: 'Origin, Termination & 3D Flux Density',
+                equation: `
+                    <div class="math text-sm text-white">
+                        <span class="vec">E</span>(<span class="vec">r</span>) =
+                        <span class="frac"><span>1</span><span>4πε<sub>0</sub></span></span>
+                        <span class="frac"><span>q</span><span>r<sup>2</sup></span></span> <span class="uvec">r</span>
+                        <span class="mx-2 text-slate-500">|</span>
+                        <span class="frac"><span>ΔN</span><span>ΔA</span></span> ∝ |<span class="vec">E</span>| ∝ <span class="frac"><span>1</span><span>r<sup>2</sup></span></span>
+                    </div>
+                `,
+                body: `
+                    <p><strong class="text-white">Radial 3D Symmetry:</strong> An isolated positive charge (<span class="text-rose-400 font-semibold">+q</span>) pushes a positive test charge radially outward in every direction of 3D space—so field lines <strong class="text-rose-300">originate</strong> uniformly from <span class="math">+q</span>.</p>
+                    <p>Toggle to <strong class="text-sky-300">−q</strong> to see all vectors reverse: field lines <strong class="text-sky-300">terminate</strong> radially into a negative charge.</p>
+                    <p><strong class="text-emerald-300">Why 3D Matters (Inverse-Square Law):</strong> Look at the two equal-area emerald patches <span class="math">ΔA</span> at radii <span class="math">r<sub>1</sub></span> and <span class="math">r<sub>2</sub> = 2r<sub>1</sub></span>. Because lines spread over a sphere of area <span class="math">4πr<sup>2</sup></span>, <strong class="text-white">4× fewer lines</strong> pierce the outer patch—visually proving <span class="math">|E| ∝ 1/r<sup>2</sup></span>!</p>
+                `
+            },
+            2: {
+                badge: 'Module 2 of 4 • Core Definition',
+                title: 'Tangent Rule & Vector Superposition',
+                equation: `
+                    <div class="math text-sm text-white">
+                        <span class="vec">E</span><sub>net</sub> = <span class="vec">E</span><sub>1</sub> + <span class="vec">E</span><sub>2</sub>
+                        <span class="mx-2 text-slate-500">⟹</span>
+                        <span class="frac"><span>d<span class="vec">r</span></span><span>ds</span></span> =
+                        <span class="frac"><span><span class="vec">E</span><sub>net</sub></span><span>|<span class="vec">E</span><sub>net</sub>|</span></span>
+                    </div>
+                `,
+                body: `
+                    <p><strong class="text-white">Why Field Lines Curve:</strong> Place a tiny positive test charge at <span class="text-amber-300 font-semibold">P</span>. Charge <span class="text-rose-400 font-semibold">+q<sub>1</sub></span> repels it along <span class="text-rose-300 font-semibold"><span class="vec">E</span><sub>1</sub></span>, while <span class="text-sky-400 font-semibold">−q<sub>2</sub></span> attracts it along <span class="text-sky-300 font-semibold"><span class="vec">E</span><sub>2</sub></span>.</p>
+                    <p><strong class="text-amber-300">The Tangent Construction:</strong> By the Principle of Superposition, the resultant field is the 3D vector sum <span class="text-amber-300 font-semibold"><span class="vec">E</span><sub>net</sub> = <span class="vec">E</span><sub>1</sub> + <span class="vec">E</span><sub>2</sub></span> (the diagonal of the dashed parallelogram).</p>
+                    <p>Watch <span class="text-amber-300 font-semibold">P</span> glide along the highlighted curve: at every point, <span class="vec">E</span><sub>net</sub> points <strong class="text-emerald-300">strictly tangent</strong> to the line of force (<span class="math">T̂·Ê = 1.000</span>). Rotating in 3D reveals how this forms a closed-shell dipole structure around the axis!</p>
+                `
+            },
+            3: {
+                badge: 'Module 3 of 4 • Multi-Charge Geometry',
+                title: '3D Field Topologies & Key Properties',
+                equation: `
+                    <div class="math text-sm text-white">
+                        <span class="vec">E</span>(<span class="vec">r</span>) =
+                        <span class="frac"><span>1</span><span>4πε<sub>0</sub></span></span>
+                        <span class="math-rm">∑</span>
+                        <span class="frac"><span>q<sub>i</sub>(<span class="vec">r</span> − <span class="vec">r</span><sub>i</sub>)</span><span>|<span class="vec">r</span> − <span class="vec">r</span><sub>i</sub>|<sup>3</sup></span></span>
+                        <span class="mx-1.5 text-slate-500">|</span>
+                        N ∝ |q|
+                    </div>
+                `,
+                body: `
+                    <p><strong class="text-white">1. Lines Never Intersect:</strong> Switch to <strong class="text-sky-300">Like (+q, +q)</strong>. Lines bend away from the midpoint saddle where <span class="math"><span class="vec">E</span><sub>net</sub> = 0</span>. Two lines can never cross because that would imply two conflicting tangents (two field directions) at one point.</p>
+                    <p><strong class="text-white">2. Line Count ∝ |q|:</strong> Switch to <strong class="text-sky-300">Unequal (+2q, −q)</strong>. Twice as many lines originate on <span class="math">+2q</span> as terminate on <span class="math">−q</span>; half terminate on <span class="math">−q</span> while the excess flux escapes to infinity.</p>
+                    <p><strong class="text-white">3. True 3D Non-Planar Fields:</strong> Try <strong class="text-sky-300">3D Quadrupole</strong> to explore twisted 3D curves that cannot lie on a flat page.</p>
+                `
+            },
+            4: {
+                badge: 'Module 4 of 4 • Interactive Sandbox',
+                title: 'Vector Lattice & Equipotentials (E = −∇V)',
+                equation: `
+                    <div class="math text-sm text-white">
+                        <span class="vec">E</span> = −∇V
+                        <span class="mx-2 text-slate-500">⟹</span>
+                        dV = −<span class="vec">E</span> · d<span class="vec">r</span> = 0
+                        <span class="text-[11px] text-emerald-300 ml-1">(⊥ to V)</span>
+                    </div>
+                `,
+                body: `
+                    <p><strong class="text-white">From Vector Field to Field Lines:</strong> Enable the <strong class="text-sky-300">3D Vector Field Lattice</strong> to see discrete arrows filling 3D space. Electric field lines are simply the continuous <em>integral curves</em> threaded smoothly through those tangent arrows.</p>
+                    <p><strong class="text-emerald-300">Orthogonal Equipotentials:</strong> Enable <strong class="text-emerald-300">Equipotential Slices</strong>. Because electric field points along the steepest decrease of potential (<span class="math">E = −∇V</span>), every field line crosses every equipotential contour at an exact <strong class="text-white">90° right angle</strong>.</p>
+                    <p>Adjust <span class="math">q<sub>1</sub>, q<sub>2</sub></span>, separation <span class="math">d</span>, or switch between <strong class="text-indigo-300">2D Slice</strong> and <strong class="text-indigo-300">Full 3D</strong> to experiment freely.</p>
+                `
+            }
+        };
+
+        /* =========================================================================
+         * 3. THREE.JS SCENE, RENDERER & SMOOTH ORBIT CAMERA SETUP
+         * ========================================================================= */
+        const container = document.getElementById('canvas-container');
+        const labelsLayer = document.getElementById('labels-layer');
+
+        let scene, camera, renderer;
+        // Dedicated groups for clean memory disposal on rebuild
+        let chargesGroup, fieldLinesGroup, probeGroup, vectorGridGroup, equipotentialGroup, fluxPatchGroup, guidesGroup;
+        let activeLabels = []; // { element: HTMLElement, worldPos: THREE.Vector3, offsetY: number }
+
+        // Smooth Spherical Orbit Camera State
+        const orbit = {
+            theta: 0.58,          // Azimuth angle (radians)
+            phi: 1.18,            // Polar angle from +Y (radians)
+            radius: 13.5,         // Distance from target
+            targetTheta: 0.58,
+            targetPhi: 1.18,
+            targetRadius: 13.5,
+            target: new THREE.Vector3(0, 0, 0),
+            isDragging: false,
+            prevX: 0,
+            prevY: 0,
+            pinchStartDist: 0,
+            pinchStartRadius: 13.5
+        };
+
+        function showToast(msg) {
+            const toast = document.getElementById('status-toast');
+            toast.textContent = msg;
+            toast.classList.remove('hidden');
+            setTimeout(() => toast.classList.add('hidden'), 4200);
+        }
+
+        function initThree() {
+            try {
+                scene = new THREE.Scene();
+
+                const width = container.clientWidth || window.innerWidth;
+                const height = container.clientHeight || window.innerHeight;
+                camera = new THREE.PerspectiveCamera(44, width / height, 0.1, 150);
+                updateCameraTransform(true);
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+                renderer.setSize(width, height);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+                container.appendChild(renderer.domElement);
+
+                // Balanced studio lighting for 3D depth perception on spheres & cones
+                const ambientLight = new THREE.AmbientLight(0xdbeafe, 0.65);
+                scene.add(ambientLight);
+
+                const keyLight = new THREE.DirectionalLight(0xffffff, 1.05);
+                keyLight.position.set(10, 14, 12);
+                scene.add(keyLight);
+
+                const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.45);
+                rimLight.position.set(-10, -6, -10);
+                scene.add(rimLight);
+
+                // Initialize hierarchical scene groups
+                guidesGroup = new THREE.Group();
+                chargesGroup = new THREE.Group();
+                fieldLinesGroup = new THREE.Group();
+                probeGroup = new THREE.Group();
+                vectorGridGroup = new THREE.Group();
+                equipotentialGroup = new THREE.Group();
+                fluxPatchGroup = new THREE.Group();
+
+                scene.add(guidesGroup);
+                scene.add(equipotentialGroup);
+                scene.add(vectorGridGroup);
+                scene.add(fieldLinesGroup);
+                scene.add(fluxPatchGroup);
+                scene.add(chargesGroup);
+                scene.add(probeGroup);
+
+                buildSpatialGuides();
+                bindOrbitControls();
+                window.addEventListener('resize', onWindowResize);
+                return true;
+            } catch (err) {
+                console.error('WebGL initialization failed:', err);
+                showToast('WebGL could not be initialized on this device. Please ensure hardware acceleration is enabled.');
+                return false;
+            }
+        }
+
+        /* Subtle 3D Cartesian axes and floor reference grid for immediate spatial orientation */
+        function buildSpatialGuides() {
+            // Translucent floor grid at y = -3.8
+            const grid = new THREE.GridHelper(16, 16, 0x334155, 0x1e293b);
+            grid.position.y = -3.8;
+            grid.material.transparent = true;
+            grid.material.opacity = 0.35;
+            guidesGroup.add(grid);
+
+            // Subtle XYZ coordinate axes through origin
+            const axisLen = 6.2;
+            const axesData = [
+                { dir: new THREE.Vector3(1, 0, 0), color: 0x64748b },
+                { dir: new THREE.Vector3(0, 1, 0), color: 0x475569 },
+                { dir: new THREE.Vector3(0, 0, 1), color: 0x475569 }
+            ];
+            axesData.forEach(a => {
+                const pts = [a.dir.clone().multiplyScalar(-axisLen), a.dir.clone().multiplyScalar(axisLen)];
+                const geom = new THREE.BufferGeometry().setFromPoints(pts);
+                const mat = new THREE.LineBasicMaterial({ color: a.color, transparent: true, opacity: 0.28 });
+                guidesGroup.add(new THREE.Line(geom, mat));
+            });
+        }
+
+        function onWindowResize() {
+            if (!renderer || !camera) return;
+            const w = container.clientWidth || window.innerWidth;
+            const h = container.clientHeight || window.innerHeight;
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+            renderer.setSize(w, h);
+        }
+
+        /* Smooth spherical camera interpolation */
+        function updateCameraTransform(immediate = false) {
+            if (orbit.autoOrbit && !orbit.isDragging) {
+                orbit.targetTheta += 0.0045;
+            }
+            const factor = immediate ? 1.0 : 0.12;
+            orbit.theta += (orbit.targetTheta - orbit.theta) * factor;
+            orbit.phi += (orbit.targetPhi - orbit.phi) * factor;
+            orbit.radius += (orbit.targetRadius - orbit.radius) * factor;
+
+            const sinPhi = Math.sin(orbit.phi);
+            camera.position.set(
+                orbit.target.x + orbit.radius * sinPhi * Math.sin(orbit.theta),
+                orbit.target.y + orbit.radius * Math.cos(orbit.phi),
+                orbit.target.z + orbit.radius * sinPhi * Math.cos(orbit.theta)
+            );
+            camera.lookAt(orbit.target);
+        }
+
+        /* Custom mouse + touch orbit & pinch-zoom controls */
+        function bindOrbitControls() {
+            const el = renderer.domElement;
+
+            el.addEventListener('mousedown', (e) => {
+                orbit.isDragging = true;
+                orbit.prevX = e.clientX;
+                orbit.prevY = e.clientY;
+            });
+
+            window.addEventListener('mouseup', () => {
+                orbit.isDragging = false;
+            });
+
+            window.addEventListener('mousemove', (e) => {
+                if (!orbit.isDragging) return;
+                const dx = e.clientX - orbit.prevX;
+                const dy = e.clientY - orbit.prevY;
+                orbit.prevX = e.clientX;
+                orbit.prevY = e.clientY;
+                orbit.targetTheta -= dx * 0.007;
+                orbit.targetPhi = Math.max(0.12, Math.min(Math.PI - 0.12, orbit.targetPhi - dy * 0.007));
+            });
+
+            el.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                orbit.targetRadius = Math.max(5.5, Math.min(26, orbit.targetRadius + e.deltaY * 0.01));
+            }, { passive: false });
+
+            // Touch rotation & 2-finger pinch zoom
+            el.addEventListener('touchstart', (e) => {
+                if (e.touches.length === 1) {
+                    orbit.isDragging = true;
+                    orbit.prevX = e.touches[0].clientX;
+                    orbit.prevY = e.touches[0].clientY;
+                } else if (e.touches.length === 2) {
+                    orbit.isDragging = false;
+                    const dx = e.touches[0].clientX - e.touches[1].clientX;
+                    const dy = e.touches[0].clientY - e.touches[1].clientY;
+                    orbit.pinchStartDist = Math.hypot(dx, dy);
+                    orbit.pinchStartRadius = orbit.targetRadius;
+                }
+            }, { passive: false });
+
+            el.addEventListener('touchmove', (e) => {
+                e.preventDefault();
+                if (e.touches.length === 1 && orbit.isDragging) {
+                    const dx = e.touches[0].clientX - orbit.prevX;
+                    const dy = e.touches[0].clientY - orbit.prevY;
+                    orbit.prevX = e.touches[0].clientX;
+                    orbit.prevY = e.touches[0].clientY;
+                    orbit.targetTheta -= dx * 0.0085;
+                    orbit.targetPhi = Math.max(0.12, Math.min(Math.PI - 0.12, orbit.targetPhi - dy * 0.0085));
+                } else if (e.touches.length === 2 && orbit.pinchStartDist > 0) {
+                    const dx = e.touches[0].clientX - e.touches[1].clientX;
+                    const dy = e.touches[0].clientY - e.touches[1].clientY;
+                    const dist = Math.hypot(dx, dy);
+                    const scale = orbit.pinchStartDist / Math.max(dist, 1);
+                    orbit.targetRadius = Math.max(5.5, Math.min(26, orbit.pinchStartRadius * scale));
+                }
+            }, { passive: false });
+
+            el.addEventListener('touchend', () => {
+                orbit.isDragging = false;
+                orbit.pinchStartDist = 0;
+            });
+        }
+
+        /* =========================================================================
+         * 4. CORE PHYSICS ENGINE (COULOMB'S LAW, SUPERPOSITION & RK4 INTEGRATOR)
+         * ========================================================================= */
+
+        /**
+         * Computes the resultant electric field E(r) in visualization units (q in μC, r in world units)
+         * and optionally returns individual charge contributions for superposition visualization.
+         */
+        function evaluateField(pos, includeComponents = false) {
+            const net = new THREE.Vector3(0, 0, 0);
+            const components = includeComponents ? [] : null;
+            const epsSq = 1e-4;
+
+            for (let i = 0; i < state.charges.length; i++) {
+                const c = state.charges[i];
+                if (c.q === 0) continue;
+                const diff = new THREE.Vector3().subVectors(pos, c.pos);
+                const rSq = diff.lengthSq();
+                const safeRSq = Math.max(rSq, epsSq);
+                const r = Math.sqrt(safeRSq);
+                // Visualization-unit field: E_i = q_i * (r - r_i) / |r - r_i|^3
+                const coeff = c.q / (safeRSq * r);
+                const Ei = diff.multiplyScalar(coeff);
+                net.add(Ei);
+
+                if (includeComponents) {
+                    // Also compute real SI magnitude in MN/C: E_SI = k_e * (q * 1e-6) / (r * M_PER_UNIT)^2
+                    const rMeters = r * M_PER_UNIT;
+                    const magSI = (K_COULOMB * Math.abs(c.q) * 1e-6) / (rMeters * rMeters);
+                    components.push({
+                        charge: c,
+                        vec: Ei,
+                        magSI: magSI // N/C
+                    });
+                }
+            }
+
+            if (includeComponents) {
+                // Convert net visualization vector to exact SI N/C:
+                // Since E_vis = sum(q_uC / r_units^2), factor = K_COULOMB * 1e-6 / (M_PER_UNIT^2)
+                const siFactor = (K_COULOMB * 1e-6) / (M_PER_UNIT * M_PER_UNIT);
+                return { net, netMagSI: net.length() * siFactor, components };
+            }
+            return net;
+        }
+
+        /**
+         * Computes Electric Potential V(r) = (1 / 4πε₀) ∑ (q_i / r_i) in Volts
+         */
+        function evaluatePotentialSI(pos) {
+            let v = 0;
+            for (let i = 0; i < state.charges.length; i++) {
+                const c = state.charges[i];
+                if (c.q === 0) continue;
+                const rUnits = Math.max(pos.distanceTo(c.pos), 0.12);
+                const rMeters = rUnits * M_PER_UNIT;
+                v += (K_COULOMB * c.q * 1e-6) / rMeters;
+            }
+            return v;
+        }
+
+        /**
+         * Dimensionless normalized potential for Marching Squares equipotential extraction
+         */
+        function evaluatePotentialNorm(x, y, z) {
+            let v = 0;
+            for (let i = 0; i < state.charges.length; i++) {
+                const c = state.charges[i];
+                if (c.q === 0) continue;
+                const dx = x - c.pos.x;
+                const dy = y - c.pos.y;
+                const dz = z - c.pos.z;
+                const r = Math.sqrt(dx * dx + dy * dy + dz * dz + 0.01);
+                v += c.q / r;
+            }
+            return v;
+        }
+
+        /**
+         * Unit tangent direction ±E(r)/|E(r)| for RK4 field line integration
+         */
+        function fieldDirection(pos, sign) {
+            const E = evaluateField(pos, false);
+            const len = E.length();
+            if (len < 1e-5) return null;
+            return E.multiplyScalar(sign / len);
+        }
+
+        /**
+         * 4th-Order Runge-Kutta (RK4) integration of dr/ds = ±E/|E|
+         * Guarantees smooth, high-precision 3D curves that terminate cleanly on opposite charges.
+         */
+        function traceFieldLineRK4(seedPos, sign, maxSteps = 340, ds = 0.065) {
+            const points = [seedPos.clone()];
+            let curr = seedPos.clone();
+            const stopRadius = 0.36;
+            const maxExtent = 7.6;
+            let terminatedOnCharge = false;
+
+            for (let step = 0; step < maxSteps; step++) {
+                const k1 = fieldDirection(curr, sign);
+                if (!k1) break;
+
+                const p2 = curr.clone().addScaledVector(k1, 0.5 * ds);
+                const k2 = fieldDirection(p2, sign);
+                if (!k2) break;
+
+                const p3 = curr.clone().addScaledVector(k2, 0.5 * ds);
+                const k3 = fieldDirection(p3, sign);
+                if (!k3) break;
+
+                const p4 = curr.clone().addScaledVector(k3, ds);
+                const k4 = fieldDirection(p4, sign);
+                if (!k4) break;
+
+                const delta = new THREE.Vector3()
+                    .addScaledVector(k1, 1)
+                    .addScaledVector(k2, 2)
+                    .addScaledVector(k3, 2)
+                    .addScaledVector(k4, 1)
+                    .multiplyScalar(ds / 6);
+
+                curr = curr.clone().add(delta);
+                points.push(curr.clone());
+
+                // Check termination on any target charge
+                let hitCharge = null;
+                for (let i = 0; i < state.charges.length; i++) {
+                    const c = state.charges[i];
+                    if (c.q === 0) continue;
+                    // Avoid immediately stopping on the origin charge during first few steps
+                    if (step < 5 && curr.distanceTo(c.pos) < 0.65) continue;
+                    if (curr.distanceTo(c.pos) < stopRadius) {
+                        hitCharge = c;
+                        break;
+                    }
+                }
+
+                if (hitCharge) {
+                    // Snap endpoint neatly onto charge sphere surface
+                    const dirFromCenter = curr.clone().sub(hitCharge.pos).normalize();
+                    points.push(hitCharge.pos.clone().addScaledVector(dirFromCenter, 0.34));
+                    terminatedOnCharge = true;
+                    break;
+                }
+
+                if (curr.length() > maxExtent) break;
+            }
+
+            // If we traced backward from a negative charge (sign = -1), reverse points so order is ALWAYS along +E
+            if (sign < 0) {
+                points.reverse();
+            }
+
+            // Precompute cumulative arc lengths for smooth probe gliding
+            const arcLengths = [0];
+            let totalLen = 0;
+            for (let i = 1; i < points.length; i++) {
+                totalLen += points[i].distanceTo(points[i - 1]);
+                arcLengths.push(totalLen);
+            }
+
+            return { points, arcLengths, totalLen, terminatedOnCharge };
+        }
+
+        /**
+         * Generate uniformly distributed seed directions on a unit sphere around a charge.
+         * - In 2D Slice mode: evenly spaced in the XY plane (matches textbook figures).
+         * - In 3D Space mode: structured symmetric azimuthal planes for axial setups (clarity!)
+         *   or golden-angle Fibonacci sphere for 3D non-planar arrangements (isotropic!).
+         */
+        function generateSeedDirections(count, useAxisymmetric) {
+            const dirs = [];
+            if (!state.mode3D) {
+                // Textbook 2D XY slice
+                const n2d = Math.max(8, Math.round(count));
+                for (let i = 0; i < n2d; i++) {
+                    const angle = (i / n2d) * Math.PI * 2 + 0.001;
+                    dirs.push(new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0));
+                }
+                return dirs;
+            }
+
+            if (useAxisymmetric) {
+                // Symmetric latitude/longitude shells around the X-axis so 3D dipole/like-charge symmetry is crystal clear
+                const azimuths = 6; // 6 half-planes around X axis (60° spacing)
+                const polarSteps = Math.max(3, Math.round(count / 4));
+                // Add poles along +X and -X
+                dirs.push(new THREE.Vector3(1, 0, 0));
+                dirs.push(new THREE.Vector3(-1, 0, 0));
+                for (let p = 1; p <= polarSteps; p++) {
+                    // Area-weighted polar angle cos(theta) for true isotropic 3D solid-angle spacing!
+                    const cosT = 1 - (2 * p) / (polarSteps + 1);
+                    const sinT = Math.sqrt(Math.max(0, 1 - cosT * cosT));
+                    for (let a = 0; a < azimuths; a++) {
+                        const phi = (a / azimuths) * Math.PI * 2;
+                        dirs.push(new THREE.Vector3(cosT, sinT * Math.cos(phi), sinT * Math.sin(phi)));
+                    }
+                }
+                return dirs;
+            }
+
+            // Fibonacci Sphere (quasi-uniform isotropic 3D solid-angle distribution)
+            const n = Math.max(12, Math.round(count));
+            const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+            for (let i = 0; i < n; i++) {
+                const y = 1 - ((i + 0.5) / n) * 2;
+                const r = Math.sqrt(Math.max(0, 1 - y * y));
+                const theta = goldenAngle * i;
+                dirs.push(new THREE.Vector3(Math.cos(theta) * r, y, Math.sin(theta) * r));
+            }
+            return dirs;
+        }
+
+        /* =========================================================================
+         * 5. CHARGE CONFIGURATION BUILDER
+         * ========================================================================= */
+        function buildChargesFromState() {
+            const halfD = (state.separationCm / CM_PER_UNIT) * 0.5;
+            state.charges = [];
+
+            if (state.stage === 1 || state.preset === 'single') {
+                const qVal = state.singleSign * 10;
+                state.charges.push({
+                    pos: new THREE.Vector3(0, 0, 0),
+                    q: qVal,
+                    label: qVal > 0 ? '+q (+10 μC)' : '−q (−10 μC)'
+                });
+                return;
+            }
+
+            if (state.preset === 'quadrupole') {
+                // True 3D non-planar tetrahedral/saddle quadrupole
+                const s = 2.1;
+                state.charges.push({ pos: new THREE.Vector3(-s,  s * 0.65,  s * 0.55), q:  10, label: '+q₁' });
+                state.charges.push({ pos: new THREE.Vector3( s,  s * 0.65, -s * 0.55), q: -10, label: '−q₂' });
+                state.charges.push({ pos: new THREE.Vector3( s, -s * 0.65,  s * 0.55), q:  10, label: '+q₃' });
+                state.charges.push({ pos: new THREE.Vector3(-s, -s * 0.65, -s * 0.55), q: -10, label: '−q₄' });
+                return;
+            }
+
+            // 2-charge systems (Dipole, Like, Unequal, Custom Sandbox)
+            const q1 = state.q1;
+            const q2 = state.q2;
+            const sign1 = q1 >= 0 ? '+' : '−';
+            const sign2 = q2 >= 0 ? '+' : '−';
+
+            if (q1 !== 0) {
+                state.charges.push({
+                    pos: new THREE.Vector3(-halfD, 0, 0),
+                    q: q1,
+                    label: `q₁ (${sign1}${Math.abs(q1)} μC)`
+                });
+            }
+            if (q2 !== 0) {
+                state.charges.push({
+                    pos: new THREE.Vector3(halfD, 0, 0),
+                    q: q2,
+                    label: `q₂ (${sign2}${Math.abs(q2)} μC)`
+                });
+            }
+        }
+
+        /* =========================================================================
+         * 6. 3D VISUALIZATION BUILDERS & MEMORY-SAFE DISPOSAL
+         * ========================================================================= */
+        function clearGroup(group) {
+            while (group.children.length > 0) {
+                const obj = group.children[0];
+                group.remove(obj);
+                obj.traverse(child => {
+                    if (child.geometry) child.geometry.dispose();
+                    if (child.material) {
+                        if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+                        else child.material.dispose();
+                    }
+                });
+            }
+        }
+
+        function clearLabels() {
+            activeLabels.forEach(item => item.element.remove());
+            activeLabels = [];
+        }
+
+        function addLabel3D(textHTML, worldPos, colorClass = 'text-slate-100', offsetY = -18) {
+            const el = document.createElement('div');
+            el.className = `label-3d ${colorClass}`;
+            el.innerHTML = textHTML;
+            labelsLayer.appendChild(el);
+            activeLabels.push({ element: el, worldPos: worldPos.clone(), offsetY });
+            return el;
+        }
+
+        /* Build glossy glowing 3D charge spheres with polarity rings */
+        function rebuildCharges3D() {
+            clearGroup(chargesGroup);
+            state.charges.forEach(c => {
+                const isPos = c.q > 0;
+                const coreColor = isPos ? 0xf43f5e : 0x38bdf8;
+                const emissiveColor = isPos ? 0x9f1239 : 0x0369a1;
+                const radius = 0.34 + Math.min(Math.abs(c.q) / 40, 0.16);
+
+                const sphereGeom = new THREE.SphereGeometry(radius, 32, 32);
+                const sphereMat = new THREE.MeshStandardMaterial({
+                    color: coreColor,
+                    emissive: emissiveColor,
+                    emissiveIntensity: 0.65,
+                    roughness: 0.22,
+                    metalness: 0.15
+                });
+                const sphere = new THREE.Mesh(sphereGeom, sphereMat);
+                sphere.position.copy(c.pos);
+                chargesGroup.add(sphere);
+
+                // Soft outer glow halo
+                const haloGeom = new THREE.SphereGeometry(radius * 1.48, 24, 24);
+                const haloMat = new THREE.MeshBasicMaterial({
+                    color: coreColor,
+                    transparent: true,
+                    opacity: 0.16,
+                    depthWrite: false
+                });
+                const halo = new THREE.Mesh(haloGeom, haloMat);
+                halo.position.copy(c.pos);
+                chargesGroup.add(halo);
+
+                // Subtle + or - 3D indicator badge on sphere front
+                const ringGeom = new THREE.TorusGeometry(radius * 1.15, 0.018, 10, 36);
+                const ringMat = new THREE.MeshBasicMaterial({ color: isPos ? 0xfda4af : 0x7dd3fc, transparent: true, opacity: 0.55 });
+                const ring = new THREE.Mesh(ringGeom, ringMat);
+                ring.position.copy(c.pos);
+                chargesGroup.add(ring);
+            });
+        }
+
+        /* Compute all 3D field lines & render them with color gradients + directional cones */
+        function rebuildFieldLines3D() {
+            clearGroup(fieldLinesGroup);
+            state.fieldLines = [];
+            state.pulseMarkers = [];
+
+            const isAxisymmetric = state.charges.length === 2 &&
+                Math.abs(state.charges[0].pos.y) < 1e-3 &&
+                Math.abs(state.charges[0].pos.z) < 1e-3;
+            const isSingle = state.charges.length === 1;
+
+            const hasPos = state.charges.some(c => c.q > 0);
+            const hasNeg = state.charges.some(c => c.q < 0);
+
+            // Seed from positive charges proportional to |q|
+            state.charges.forEach(c => {
+                if (c.q === 0) return;
+                const isPos = c.q > 0;
+                // Only trace backward from negative charges if there are NO positive charges,
+                // OR if negative magnitude exceeds positive magnitude (e.g. +q, -2q)
+                const totalPos = state.charges.filter(x => x.q > 0).reduce((s, x) => s + x.q, 0);
+                const totalNeg = state.charges.filter(x => x.q < 0).reduce((s, x) => s + Math.abs(x.q), 0);
+
+                let shouldSeed = false;
+                if (isPos) {
+                    shouldSeed = true;
+                } else if (!hasPos) {
+                    shouldSeed = true;
+                } else if (totalNeg > totalPos && state.preset !== 'quadrupole') {
+                    // Add extra lines coming in from infinity to the stronger negative charge
+                    shouldSeed = true;
+                }
+
+                if (!shouldSeed) return;
+
+                // Determine proportional number of lines
+                const magRatio = Math.abs(c.q) / 10;
+                let baseCount;
+                if (isSingle) {
+                    baseCount = state.mode3D ? 28 : 16;
+                } else if (state.preset === 'quadrupole') {
+                    baseCount = state.mode3D ? 14 : 10;
+                } else {
+                    baseCount = state.mode3D ? Math.round(14 * magRatio) : Math.round(12 * magRatio);
+                }
+                baseCount = Math.max(8, Math.min(34, baseCount));
+
+                const dirs = generateSeedDirections(baseCount, isAxisymmetric && !isSingle);
+                const seedRadius = 0.42;
+                const sign = isPos ? 1 : -1;
+
+                dirs.forEach(dir => {
+                    const seed = c.pos.clone().addScaledVector(dir, seedRadius);
+                    // Avoid seeding duplicates when adding extra incoming lines on dominant negative charge
+                    if (!isPos && hasPos) {
+                        const traced = traceFieldLineRK4(seed, -1, 300, 0.068);
+                        // Keep only lines coming from outer boundary (not already originating at a positive charge)
+                        if (traced.points.length > 10 && traced.points[0].length() > 5.0) {
+                            state.fieldLines.push(traced);
+                        }
+                    } else {
+                        const traced = traceFieldLineRK4(seed, sign, 320, 0.068);
+                        if (traced.points.length > 6 && traced.totalLen > 0.6) {
+                            state.fieldLines.push(traced);
+                        }
+                    }
+                });
+            });
+
+            // Choose an ideal featured line for the Tangent Probe (preferably curved & clearly visible in XY plane!)
+            selectBestFeaturedLine();
+
+            // Shared cone geometry for arrowheads along field lines
+            const coneGeom = new THREE.ConeGeometry(0.068, 0.21, 8);
+            const upVec = new THREE.Vector3(0, 1, 0);
+
+            const colPos = new THREE.Color(0xf43f5e); // Rose-red near +q
+            const colMid = new THREE.Color(0xa78bfa); // Violet-indigo mid-field
+            const colNeg = new THREE.Color(0x38bdf8); // Sky-cyan near -q
+
+            state.fieldLines.forEach((line, idx) => {
+                const isFeatured = (idx === state.featuredLineIdx) && (state.stage !== 1);
+                const pts = line.points;
+
+                if (isFeatured) {
+                    // Render the featured tangent-probe curve as a luminous sleek golden 3D tube
+                    const curve = new THREE.CatmullRomCurve3(pts);
+                    const tubeGeom = new THREE.TubeGeometry(curve, Math.min(120, pts.length * 2), 0.036, 8, false);
+                    const tubeMat = new THREE.MeshBasicMaterial({
+                        color: 0xfde68a,
+                        transparent: true,
+                        opacity: 0.95
+                    });
+                    fieldLinesGroup.add(new THREE.Mesh(tubeGeom, tubeMat));
+                } else {
+                    // Render standard field line with smooth vertex color gradient (+q rose → violet → -q cyan)
+                    const positions = new Float32Array(pts.length * 3);
+                    const colors = new Float32Array(pts.length * 3);
+                    const tmpColor = new THREE.Color();
+
+                    for (let i = 0; i < pts.length; i++) {
+                        positions[i * 3] = pts[i].x;
+                        positions[i * 3 + 1] = pts[i].y;
+                        positions[i * 3 + 2] = pts[i].z;
+
+                        const t = i / (pts.length - 1);
+                        if (isSingle) {
+                            tmpColor.copy(state.charges[0].q > 0 ? colPos : colNeg).lerp(colMid, t * 0.45);
+                        } else if (t < 0.5) {
+                            tmpColor.copy(colPos).lerp(colMid, t * 2);
+                        } else {
+                            tmpColor.copy(colMid).lerp(colNeg, (t - 0.5) * 2);
+                        }
+                        colors[i * 3] = tmpColor.r;
+                        colors[i * 3 + 1] = tmpColor.g;
+                        colors[i * 3 + 2] = tmpColor.b;
+                    }
+
+                    const geom = new THREE.BufferGeometry();
+                    geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+                    geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+                    const mat = new THREE.LineBasicMaterial({
+                        vertexColors: true,
+                        transparent: true,
+                        opacity: state.stage === 2 ? 0.42 : 0.72
+                    });
+                    fieldLinesGroup.add(new THREE.Line(geom, mat));
+                }
+
+                // Place 1–2 crisp 3D directional arrowheads along each field line
+                const arrowFractions = line.totalLen > 5.0 ? [0.32, 0.68] : [0.5];
+                arrowFractions.forEach(frac => {
+                    const sample = sampleLineAtFraction(line, frac);
+                    if (!sample) return;
+                    const arrowMat = new THREE.MeshBasicMaterial({
+                        color: isFeatured ? 0xfbbf24 : (isSingle ? (state.charges[0].q > 0 ? 0xfb7185 : 0x38bdf8) : 0x93c5fd),
+                        transparent: true,
+                        opacity: isFeatured ? 1.0 : (state.stage === 2 ? 0.58 : 0.85)
+                    });
+                    const cone = new THREE.Mesh(coneGeom.clone(), arrowMat);
+                    cone.position.copy(sample.pos);
+                    cone.quaternion.setFromUnitVectors(upVec, sample.tangent);
+                    fieldLinesGroup.add(cone);
+                });
+
+                // Add a flowing luminous particle riding from + to - along this line
+                if (state.showPulses && (idx % (state.mode3D ? 2 : 1) === 0 || isFeatured)) {
+                    const pGeom = new THREE.SphereGeometry(isFeatured ? 0.055 : 0.04, 8, 8);
+                    const pMat = new THREE.MeshBasicMaterial({
+                        color: isFeatured ? 0xffffff : 0x7dd3fc,
+                        transparent: true,
+                        opacity: isFeatured ? 0.95 : 0.75
+                    });
+                    const pulseMesh = new THREE.Mesh(pGeom, pMat);
+                    fieldLinesGroup.add(pulseMesh);
+                    state.pulseMarkers.push({
+                        mesh: pulseMesh,
+                        lineIdx: idx,
+                        phase: (idx * 0.27) % 1.0,
+                        speed: 0.16 + (idx % 3) * 0.025
+                    });
+                }
+            });
+        }
+
+        /* Picks a visually prominent curved field line for the Tangent Probe */
+        function selectBestFeaturedLine() {
+            if (state.fieldLines.length === 0) {
+                state.featuredLineIdx = 0;
+                return;
+            }
+            if (state.featuredLineIdx >= 0 && state.featuredLineIdx < state.fieldLines.length) {
+                // Keep valid user selection unless we just switched presets
+                return;
+            }
+            pickDefaultFeaturedLine();
+        }
+
+        function pickDefaultFeaturedLine() {
+            let bestIdx = 0;
+            let bestScore = -1;
+            state.fieldLines.forEach((line, idx) => {
+                const mid = sampleLineAtFraction(line, 0.5);
+                if (!mid) return;
+                // Prefer lines in the upper XY plane (y > 0.8, |z| small) with nice curvature & connection
+                let score = 0;
+                if (line.terminatedOnCharge) score += 5.0;
+                if (mid.pos.y > 0.7 && mid.pos.y < 3.6) score += 4.0;
+                if (Math.abs(mid.pos.z) < 0.35) score += 3.0;
+                score += Math.min(line.totalLen, 10) * 0.2;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestIdx = idx;
+                }
+            });
+            state.featuredLineIdx = bestIdx;
+        }
+
+        /* Samples position & unit geometric tangent vector along a field line at normalized arc length s ∈ [0,1] */
+        function sampleLineAtFraction(line, s) {
+            if (!line || line.points.length < 2 || line.totalLen <= 0) return null;
+            const targetDist = Math.max(0, Math.min(1, s)) * line.totalLen;
+            const arcs = line.arcLengths;
+            let lo = 0, hi = arcs.length - 1;
+            while (lo < hi - 1) {
+                const mid = (lo + hi) >> 1;
+                if (arcs[mid] <= targetDist) lo = mid;
+                else hi = mid;
+            }
+            const segLen = Math.max(1e-6, arcs[hi] - arcs[lo]);
+            const t = (targetDist - arcs[lo]) / segLen;
+            const pos = new THREE.Vector3().lerpVectors(line.points[lo], line.points[hi], t);
+            const tangent = new THREE.Vector3().subVectors(line.points[hi], line.points[lo]).normalize();
+            return { pos, tangent };
+        }
+
+        /* =========================================================================
+         * 7. STAGE 1: 3D GAUSSIAN FLUX DENSITY PATCHES (r1 vs r2 = 2*r1)
+         * ========================================================================= */
+        function rebuildFluxPatches3D() {
+            clearGroup(fluxPatchGroup);
+            if (state.stage !== 1) return;
+
+            // Show two equal-area curved patches at r1 = 2.0 and r2 = 4.0 along the +X/+Y direction
+            // Directly visualizes H.C. Verma Fig. 29.5 in 3D: same area ΔA intercepts 4x more lines at r1 than r2!
+            const patchAreaSize = 1.35; // Equal physical linear patch size (ΔA = 1.35 x 1.35)
+            const radii = [
+                { r: 2.0, label: 'P₁ (r₁): High Flux Density', opacity: 0.24 },
+                { r: 4.0, label: 'P₂ (2r₁): ¼ Flux Density', opacity: 0.16 }
+            ];
+
+            // Orient patches perpendicular to a radial axis (dir = normalized(1, 0.55, 0.35))
+            const dir = new THREE.Vector3(1, 0.55, 0.35).normalize();
+            const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+
+            radii.forEach(item => {
+                const patchGroup = new THREE.Group();
+                const planeGeom = new THREE.PlaneGeometry(patchAreaSize, patchAreaSize);
+                const planeMat = new THREE.MeshBasicMaterial({
+                    color: 0x10b981,
+                    transparent: true,
+                    opacity: item.opacity,
+                    side: THREE.DoubleSide,
+                    depthWrite: false
+                });
+                patchGroup.add(new THREE.Mesh(planeGeom, planeMat));
+
+                const edges = new THREE.EdgesGeometry(planeGeom);
+                const border = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x34d399 }));
+                patchGroup.add(border);
+
+                patchGroup.position.copy(dir).multiplyScalar(item.r);
+                patchGroup.quaternion.copy(quat);
+                fluxPatchGroup.add(patchGroup);
+            });
+
+            // Faint translucent concentric reference spheres to reinforce 3D isotropic solid-angle spread
+            [2.0, 4.0].forEach(r => {
+                const sGeom = new THREE.SphereGeometry(r, 24, 18);
+                const sMat = new THREE.MeshBasicMaterial({
+                    color: 0x38bdf8,
+                    wireframe: true,
+                    transparent: true,
+                    opacity: 0.055
+                });
+                fluxPatchGroup.add(new THREE.Mesh(sGeom, sMat));
+            });
+        }
+
+        /* =========================================================================
+         * 8. INTERACTIVE 3D TANGENT & VECTOR SUPERPOSITION PROBE (THE CORE PROOF)
+         * ========================================================================= */
+
+        /**
+         * Helper to create a clean 3D vector arrow (cylinder shaft + cone head)
+         */
+        function createVectorArrow3D(origin, vec, colorHex, shaftRadius = 0.032) {
+            const len = vec.length();
+            if (len < 0.04) return null;
+
+            const group = new THREE.Group();
+            const headLen = Math.min(0.32, len * 0.34);
+            const headRad = shaftRadius * 2.7;
+            const shaftLen = Math.max(0.01, len - headLen);
+
+            const mat = new THREE.MeshStandardMaterial({
+                color: colorHex,
+                emissive: colorHex,
+                emissiveIntensity: 0.45,
+                roughness: 0.3
+            });
+
+            const shaftGeom = new THREE.CylinderGeometry(shaftRadius, shaftRadius, shaftLen, 10);
+            const shaft = new THREE.Mesh(shaftGeom, mat);
+            shaft.position.y = shaftLen * 0.5;
+            group.add(shaft);
+
+            const headGeom = new THREE.ConeGeometry(headRad, headLen, 12);
+            const head = new THREE.Mesh(headGeom, mat);
+            head.position.y = shaftLen + headLen * 0.5;
+            group.add(head);
+
+            group.position.copy(origin);
+            const dir = vec.clone().normalize();
+            group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+            return group;
+        }
+
+        /**
+         * Updates the 3D Test Charge Probe P, its component vectors E₁, E₂, ...,
+         * the exact geometric Parallelogram construction, Resultant E_net, Tangent Line,
+         * 3D floating labels, and live mathematical telemetry!
+         */
+        function updateTangentProbe3D() {
+            clearGroup(probeGroup);
+            clearLabels();
+
+            // Always label charges first
+            if (state.showLabels) {
+                state.charges.forEach(c => {
+                    const cls = c.q > 0 ? 'text-rose-300 border-rose-400/40' : 'text-sky-300 border-sky-400/40';
+                    addLabel3D(c.label, c.pos, cls, -24);
+                });
+
+                // Stage 1 flux patch labels
+                if (state.stage === 1) {
+                    const dir = new THREE.Vector3(1, 0.55, 0.35).normalize();
+                    addLabel3D('P₁ (r₁): High |E|', dir.clone().multiplyScalar(2.0), 'text-emerald-300 border-emerald-400/40', -20);
+                    addLabel3D('P₂ (2r₁): ¼ |E|', dir.clone().multiplyScalar(4.0), 'text-emerald-200 border-emerald-400/30', -20);
+                }
+            }
+
+            if (state.fieldLines.length === 0) return;
+            const line = state.fieldLines[state.featuredLineIdx] || state.fieldLines[0];
+            const sample = sampleLineAtFraction(line, state.probeS);
+            if (!sample) return;
+
+            const P = sample.pos;
+            const T = sample.tangent; // Exact geometric unit tangent to the field line at P
+
+            // Compute exact analytical Coulomb electric field & components at P
+            const fieldData = evaluateField(P, true);
+            const E_net = fieldData.net;
+            const E_unit = E_net.length() > 1e-6 ? E_net.clone().normalize() : T.clone();
+            const tangentAlignment = Math.abs(T.dot(E_unit));
+            const potentialV = evaluatePotentialSI(P);
+
+            // 1. Test charge glowing amber sphere at P
+            const probeSphere = new THREE.Mesh(
+                new THREE.SphereGeometry(0.145, 20, 20),
+                new THREE.MeshStandardMaterial({
+                    color: 0xfbbf24,
+                    emissive: 0xd97706,
+                    emissiveIntensity: 0.85,
+                    roughness: 0.2
+                })
+            );
+            probeSphere.position.copy(P);
+            probeGroup.add(probeSphere);
+
+            // 2. Compute ONE UNIFORM SCALE FACTOR for all vectors at P
+            // CRITICAL: Scaling every E_i and E_net by the EXACT SAME scalar guarantees
+            // visual vector addition (E1_vis + E2_vis = Enet_vis) is 100% geometrically exact!
+            let maxMag = E_net.length();
+            fieldData.components.forEach(comp => {
+                if (comp.vec.length() > maxMag) maxMag = comp.vec.length();
+            });
+            const targetMaxVisualLen = 2.15;
+            const uniformScale = maxMag > 1e-6 ? (targetMaxVisualLen / maxMag) : 1.0;
+
+            const visNet = E_net.clone().multiplyScalar(uniformScale);
+
+            // 3. Draw individual component vectors E_i (for multi-charge systems)
+            const visComps = [];
+            if (fieldData.components.length > 1) {
+                fieldData.components.forEach((comp, idx) => {
+                    const visV = comp.vec.clone().multiplyScalar(uniformScale);
+                    visComps.push({ visV, comp });
+                    const colorHex = comp.charge.q > 0 ? 0xfb7185 : 0x38bdf8;
+                    const arrow = createVectorArrow3D(P, visV, colorHex, 0.026);
+                    if (arrow) probeGroup.add(arrow);
+
+                    // Subtle sightline connecting source charge to P
+                    const sightGeom = new THREE.BufferGeometry().setFromPoints([comp.charge.pos, P]);
+                    const sightMat = new THREE.LineDashedMaterial({
+                        color: colorHex,
+                        dashSize: 0.14,
+                        gapSize: 0.12,
+                        transparent: true,
+                        opacity: 0.25
+                    });
+                    const sightLine = new THREE.Line(sightGeom, sightMat);
+                    sightLine.computeLineDistances();
+                    probeGroup.add(sightLine);
+
+                    if (state.showLabels && visV.length() > 0.35) {
+                        const tipPos = P.clone().addScaledVector(visV, 1.08);
+                        const cls = comp.charge.q > 0 ? 'text-rose-300 border-rose-400/35' : 'text-sky-300 border-sky-400/35';
+                        addLabel3D(`<span class="vec">E</span><sub>${idx + 1}</sub>`, tipPos, cls, 0);
+                    }
+                });
+
+                // 4. Draw Exact 3D Vector Parallelogram (for 2 charges) or Head-to-Tail Polygon (for 3+ charges)
+                if (state.showParallelogram && visComps.length >= 2) {
+                    const pMat = new THREE.LineDashedMaterial({
+                        color: 0xfde68a,
+                        dashSize: 0.1,
+                        gapSize: 0.08,
+                        transparent: true,
+                        opacity: 0.6
+                    });
+
+                    if (visComps.length === 2) {
+                        const tip1 = P.clone().add(visComps[0].visV);
+                        const tip2 = P.clone().add(visComps[1].visV);
+                        const tipNet = P.clone().add(visNet);
+
+                        const edge1 = new THREE.Line(new THREE.BufferGeometry().setFromPoints([tip1, tipNet]), pMat);
+                        edge1.computeLineDistances();
+                        probeGroup.add(edge1);
+
+                        const edge2 = new THREE.Line(new THREE.BufferGeometry().setFromPoints([tip2, tipNet]), pMat);
+                        edge2.computeLineDistances();
+                        probeGroup.add(edge2);
+
+                        // Translucent shaded parallelogram plane in 3D space!
+                        const quadGeom = new THREE.BufferGeometry();
+                        const verts = new Float32Array([
+                            P.x, P.y, P.z,
+                            tip1.x, tip1.y, tip1.z,
+                            tipNet.x, tipNet.y, tipNet.z,
+                            P.x, P.y, P.z,
+                            tipNet.x, tipNet.y, tipNet.z,
+                            tip2.x, tip2.y, tip2.z
+                        ]);
+                        quadGeom.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+                        const quadMat = new THREE.MeshBasicMaterial({
+                            color: 0xfbbf24,
+                            transparent: true,
+                            opacity: 0.08,
+                            side: THREE.DoubleSide,
+                            depthWrite: false
+                        });
+                        probeGroup.add(new THREE.Mesh(quadGeom, quadMat));
+                    } else {
+                        // Head-to-tail 3D polygon chain for 3+ charges
+                        let acc = P.clone();
+                        const chainPts = [acc.clone()];
+                        visComps.forEach(vc => {
+                            acc = acc.clone().add(vc.visV);
+                            chainPts.push(acc.clone());
+                        });
+                        const chainLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(chainPts), pMat);
+                        chainLine.computeLineDistances();
+                        probeGroup.add(chainLine);
+                    }
+                }
+            }
+
+            // 5. Draw the Resultant Electric Field Vector E_net (Bold Gold Arrow)
+            const netArrow = createVectorArrow3D(P, visNet, 0xfbbf24, 0.044);
+            if (netArrow) probeGroup.add(netArrow);
+
+            // 6. Draw the Extended Geometric Tangent Guide Line (Emerald Dashed Line through P)
+            const tangentSpan = 1.6;
+            const tanPts = [
+                P.clone().addScaledVector(T, -tangentSpan * 0.65),
+                P.clone().addScaledVector(T, Math.max(visNet.length() + 0.55, tangentSpan))
+            ];
+            const tanGeom = new THREE.BufferGeometry().setFromPoints(tanPts);
+            const tanMat = new THREE.LineDashedMaterial({
+                color: 0x34d399,
+                dashSize: 0.12,
+                gapSize: 0.09,
+                transparent: true,
+                opacity: 0.78
+            });
+            const tanLine = new THREE.Line(tanGeom, tanMat);
+            tanLine.computeLineDistances();
+            probeGroup.add(tanLine);
+
+            if (state.showLabels) {
+                addLabel3D('P (+q₀)', P, 'text-amber-200 border-amber-400/50', 18);
+                const netTip = P.clone().addScaledVector(visNet, 1.12);
+                const netLabel = fieldData.components.length > 1
+                    ? '<span class="vec">E</span><sub>net</sub> (Tangent)'
+                    : '<span class="vec">E</span> (Radial Tangent)';
+                addLabel3D(netLabel, netTip, 'text-amber-300 border-amber-400/60', -14);
+            }
+
+            // 7. Update Live Mathematical Telemetry HUD
+            updateTelemetryHUD(P, fieldData, tangentAlignment, potentialV);
+        }
+
+        function formatFieldSI(valNC) {
+            const absVal = Math.abs(valNC);
+            if (absVal >= 1e6) return (valNC / 1e6).toFixed(2) + ' MN/C';
+            if (absVal >= 1e3) return (valNC / 1e3).toFixed(1) + ' kN/C';
+            return valNC.toFixed(1) + ' N/C';
+        }
+
+        function formatPotentialSI(valV) {
+            const absVal = Math.abs(valV);
+            const sign = valV >= 0 ? '+' : '−';
+            if (absVal >= 1e6) return `${sign}${(absVal / 1e6).toFixed(2)} MV`;
+            if (absVal >= 1e3) return `${sign}${(absVal / 1e3).toFixed(1)} kV`;
+            return `${sign}${absVal.toFixed(0)} V`;
+        }
+
+        function updateTelemetryHUD(P, fieldData, tangentAlignment, potentialV) {
+            const xCm = (P.x * CM_PER_UNIT).toFixed(1);
+            const yCm = (P.y * CM_PER_UNIT).toFixed(1);
+            const zCm = (P.z * CM_PER_UNIT).toFixed(1);
+            document.getElementById('tele-coords').textContent = `(${xCm}, ${yCm}, ${zCm}) cm`;
+            document.getElementById('tele-enet').textContent = formatFieldSI(fieldData.netMagSI);
+            document.getElementById('tele-align').textContent = tangentAlignment.toFixed(4);
+            document.getElementById('tele-potential').textContent = formatPotentialSI(potentialV);
+
+            const compEl = document.getElementById('tele-components');
+            compEl.innerHTML = fieldData.components.map((comp, idx) => {
+                const isPos = comp.charge.q > 0;
+                const dotColor = isPos ? 'bg-rose-400' : 'bg-sky-400';
+                const textColor = isPos ? 'text-rose-300' : 'text-sky-300';
+                const action = isPos ? 'repulsive' : 'attractive';
+                return `
+                    <div class="flex items-center justify-between">
+                        <span class="flex items-center gap-1.5 text-slate-300">
+                            <span class="w-1.5 h-1.5 rounded-full ${dotColor}"></span>
+                            |<span class="vec">E</span><sub>${idx + 1}</sub>| <span class="text-[10px] text-slate-500">(${action})</span>
+                        </span>
+                        <span class="mono ${textColor}">${formatFieldSI(comp.magSI)}</span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        /* =========================================================================
+         * 9. 3D VECTOR FIELD LATTICE & EQUIPOTENTIAL CONTOUR SLICES
+         * ========================================================================= */
+        function rebuildVectorLattice3D() {
+            clearGroup(vectorGridGroup);
+            if (!state.showLattice) return;
+
+            const span = 4.2;
+            const steps = state.mode3D ? 5 : 7;
+            const zVals = state.mode3D ? [-2.4, 0, 2.4] : [0];
+            const up = new THREE.Vector3(0, 1, 0);
+            const coneGeom = new THREE.ConeGeometry(0.055, 0.18, 6);
+            const shaftGeom = new THREE.CylinderGeometry(0.015, 0.015, 0.42, 6);
+
+            for (let iz = 0; iz < zVals.length; iz++) {
+                const z = zVals[iz];
+                for (let ix = 0; ix < steps; ix++) {
+                    const x = -span + (ix / (steps - 1)) * 2 * span;
+                    for (let iy = 0; iy < steps; iy++) {
+                        const y = -span * 0.8 + (iy / (steps - 1)) * 1.6 * span;
+                        const pt = new THREE.Vector3(x, y, z);
+
+                        // Skip points too close to charges
+                        let tooClose = false;
+                        for (let c of state.charges) {
+                            if (pt.distanceTo(c.pos) < 1.05) { tooClose = true; break; }
+                        }
+                        if (tooClose) continue;
+
+                        const E = evaluateField(pt, false);
+                        const mag = E.length();
+                        if (mag < 0.02) continue;
+
+                        // Color-code arrow intensity using log magnitude
+                        const normInt = Math.min(1, Math.log10(1 + mag * 1.5) / 1.4);
+                        const color = new THREE.Color().setHSL(0.58 - normInt * 0.48, 0.85, 0.58);
+                        const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.48 + normInt * 0.35 });
+
+                        const arrow = new THREE.Group();
+                        const shaft = new THREE.Mesh(shaftGeom, mat);
+                        shaft.position.y = 0.21;
+                        const head = new THREE.Mesh(coneGeom, mat);
+                        head.position.y = 0.48;
+                        arrow.add(shaft, head);
+
+                        arrow.position.copy(pt);
+                        arrow.quaternion.setFromUnitVectors(up, E.normalize());
+                        vectorGridGroup.add(arrow);
+                    }
+                }
+            }
+        }
+
+        /**
+         * Fast Marching Squares extractor to render crisp 3D equipotential contours (V = const)
+         * intersecting field lines at exact 90° angles on XY (and XZ in 3D mode).
+         */
+        function rebuildEquipotentials3D() {
+            clearGroup(equipotentialGroup);
+            if (!state.showEquipotential) return;
+
+            // For single charge in 3D, render translucent concentric spherical shells
+            if (state.charges.length === 1 && state.mode3D) {
+                [1.4, 2.5, 3.8, 5.2].forEach((r, idx) => {
+                    const sGeom = new THREE.SphereGeometry(r, 28, 20);
+                    const sMat = new THREE.MeshBasicMaterial({
+                        color: 0x10b981,
+                        transparent: true,
+                        opacity: 0.08 - idx * 0.012,
+                        wireframe: idx % 2 === 1,
+                        depthWrite: false
+                    });
+                    equipotentialGroup.add(new THREE.Mesh(sGeom, sMat));
+                });
+                return;
+            }
+
+            // General Marching Squares on XY plane (and XZ plane in 3D mode)
+            const levels = [-12, -6, -3, -1.5, -0.6, 0, 0.6, 1.5, 3, 6, 12];
+            const planes = state.mode3D ? ['XY', 'XZ'] : ['XY'];
+            const gridN = 52;
+            const bound = 6.2;
+
+            planes.forEach(plane => {
+                // Sample scalar potential field on grid
+                const vals = [];
+                for (let i = 0; i <= gridN; i++) {
+                    vals[i] = new Float32Array(gridN + 1);
+                    const u = -bound + (i / gridN) * 2 * bound;
+                    for (let j = 0; j <= gridN; j++) {
+                        const v = -bound + (j / gridN) * 2 * bound;
+                        vals[i][j] = plane === 'XY'
+                            ? evaluatePotentialNorm(u, v, 0)
+                            : evaluatePotentialNorm(u, 0, v);
+                    }
+                }
+
+                levels.forEach(level => {
+                    const segPoints = [];
+                    for (let i = 0; i < gridN; i++) {
+                        const u0 = -bound + (i / gridN) * 2 * bound;
+                        const u1 = -bound + ((i + 1) / gridN) * 2 * bound;
+                        for (let j = 0; j < gridN; j++) {
+                            const v0 = -bound + (j / gridN) * 2 * bound;
+                            const v1 = -bound + ((j + 1) / gridN) * 2 * bound;
+
+                            const f00 = vals[i][j] - level;
+                            const f10 = vals[i + 1][j] - level;
+                            const f11 = vals[i + 1][j + 1] - level;
+                            const f01 = vals[i][j + 1] - level;
+
+                            // Collect edge crossings
+                            const pts = [];
+                            if ((f00 > 0) !== (f10 > 0)) {
+                                const t = f00 / (f00 - f10);
+                                pts.push([u0 + t * (u1 - u0), v0]);
+                            }
+                            if ((f10 > 0) !== (f11 > 0)) {
+                                const t = f10 / (f10 - f11);
+                                pts.push([u1, v0 + t * (v1 - v0)]);
+                            }
+                            if ((f11 > 0) !== (f01 > 0)) {
+                                const t = f11 / (f11 - f01);
+                                pts.push([u1 + t * (u0 - u1), v1]);
+                            }
+                            if ((f01 > 0) !== (f00 > 0)) {
+                                const t = f01 / (f01 - f00);
+                                pts.push([u0, v1 + t * (v0 - v1)]);
+                            }
+
+                            if (pts.length === 2) {
+                                pts.forEach(p => {
+                                    if (plane === 'XY') segPoints.push(p[0], p[1], 0);
+                                    else segPoints.push(p[0], 0, p[1]);
+                                });
+                            }
+                        }
+                    }
+
+                    if (segPoints.length > 0) {
+                        const geom = new THREE.BufferGeometry();
+                        geom.setAttribute('position', new THREE.Float32BufferAttribute(segPoints, 3));
+                        const color = Math.abs(level) < 0.01 ? 0x34d399 : (level > 0 ? 0xfda4af : 0x7dd3fc);
+                        const mat = new THREE.LineBasicMaterial({
+                            color,
+                            transparent: true,
+                            opacity: Math.abs(level) < 0.01 ? 0.65 : (plane === 'XY' ? 0.35 : 0.22)
+                        });
+                        equipotentialGroup.add(new THREE.LineSegments(geom, mat));
+                    }
+                });
+            });
+        }
+
+        /* =========================================================================
+         * 10. FULL SCENE REBUILD & LABEL PROJECTION
+         * ========================================================================= */
+        function rebuildScene(resetFeatured = false) {
+            buildChargesFromState();
+            rebuildCharges3D();
+            if (resetFeatured) state.featuredLineIdx = -1;
+            rebuildFieldLines3D();
+            rebuildFluxPatches3D();
+            rebuildVectorLattice3D();
+            rebuildEquipotentials3D();
+            updateTangentProbe3D();
+            guidesGroup.visible = state.showLabels;
+        }
+
+        /* Projects 3D world positions onto crisp 2D HTML overlay tags every frame */
+        function updateProjectedLabels() {
+            if (!state.showLabels) {
+                labelsLayer.style.display = 'none';
+                return;
+            }
+            labelsLayer.style.display = 'block';
+            const w = container.clientWidth || window.innerWidth;
+            const h = container.clientHeight || window.innerHeight;
+            const proj = new THREE.Vector3();
+
+            for (let i = 0; i < activeLabels.length; i++) {
+                const item = activeLabels[i];
+                proj.copy(item.worldPos).project(camera);
+                if (proj.z > 1 || proj.z < -1) {
+                    item.element.style.opacity = '0';
+                } else {
+                    const x = (proj.x * 0.5 + 0.5) * w;
+                    const y = (-proj.y * 0.5 + 0.5) * h + item.offsetY;
+                    item.element.style.left = `${x}px`;
+                    item.element.style.top = `${y}px`;
+                    item.element.style.opacity = '1';
+                }
+            }
+        }
+
+        /* =========================================================================
+         * 11. UI SYNCHRONIZATION & INTERACTION HANDLERS
+         * ========================================================================= */
+        function applyStage(stageNum) {
+            state.stage = stageNum;
+            const content = STAGE_CONTENT[stageNum];
+            document.getElementById('stage-badge').textContent = content.badge;
+            document.getElementById('stage-title').textContent = content.title;
+            document.getElementById('equation-box').innerHTML = content.equation;
+            document.getElementById('concept-body').innerHTML = content.body;
+
+            // Update stage tab button styling
+            document.querySelectorAll('.stage-btn').forEach(btn => {
+                const active = Number(btn.dataset.stage) === stageNum;
+                btn.className = active
+                    ? 'stage-btn px-3 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap bg-sky-500/20 text-sky-300 border border-sky-400/40 shadow-inner'
+                    : 'stage-btn px-3 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap text-slate-300 hover:text-white hover:bg-slate-800/70';
+            });
+
+            // Configure stage-specific defaults & control visibility
+            const ctrlSingleSign = document.getElementById('ctrl-single-sign');
+            const ctrlPresets = document.getElementById('ctrl-presets');
+            const ctrlSliders = document.getElementById('ctrl-sliders');
+            const ctrlProbe = document.getElementById('ctrl-probe-section');
+
+            if (stageNum === 1) {
+                state.preset = 'single';
+                state.showLattice = false;
+                state.showEquipotential = false;
+                ctrlSingleSign.classList.remove('hidden');
+                ctrlPresets.classList.add('hidden');
+                ctrlSliders.classList.add('hidden');
+                ctrlProbe.classList.remove('hidden');
+                state.probeS = 0.42;
+                setCameraPreset(0.65, 1.15, 12.2);
+            } else if (stageNum === 2) {
+                state.preset = 'dipole';
+                state.q1 = 10;
+                state.q2 = -10;
+                state.separationCm = 10.0;
+                state.showParallelogram = true;
+                state.showLattice = false;
+                state.showEquipotential = false;
+                state.probePlaying = true;
+                ctrlSingleSign.classList.add('hidden');
+                ctrlPresets.classList.add('hidden');
+                ctrlSliders.classList.remove('hidden');
+                ctrlProbe.classList.remove('hidden');
+                setCameraPreset(0.42, 1.24, 13.0);
+            } else if (stageNum === 3) {
+                if (state.preset === 'single') state.preset = 'unequal';
+                applyPresetValues(state.preset);
+                state.showLattice = false;
+                state.showEquipotential = false;
+                ctrlSingleSign.classList.add('hidden');
+                ctrlPresets.classList.remove('hidden');
+                ctrlSliders.classList.add('hidden');
+                ctrlProbe.classList.remove('hidden');
+                setCameraPreset(0.62, 1.12, 13.8);
+            } else if (stageNum === 4) {
+                if (state.preset === 'single') state.preset = 'dipole';
+                state.showLattice = true;
+                state.showEquipotential = true;
+                ctrlSingleSign.classList.add('hidden');
+                ctrlPresets.classList.remove('hidden');
+                ctrlSliders.classList.remove('hidden');
+                ctrlProbe.classList.remove('hidden');
+                setCameraPreset(0.52, 1.18, 13.5);
+            }
+
+            syncControlInputs();
+            rebuildScene(true);
+        }
+
+        function applyPresetValues(presetName) {
+            state.preset = presetName;
+            if (presetName === 'dipole') {
+                state.q1 = 10; state.q2 = -10; state.separationCm = 10.0;
+            } else if (presetName === 'like') {
+                state.q1 = 10; state.q2 = 10; state.separationCm = 9.5;
+            } else if (presetName === 'unequal') {
+                state.q1 = 20; state.q2 = -10; state.separationCm = 10.5;
+            }
+            syncControlInputs();
+        }
+
+        function syncControlInputs() {
+            document.getElementById('slider-q1').value = state.q1;
+            document.getElementById('slider-q2').value = state.q2;
+            document.getElementById('slider-sep').value = state.separationCm;
+            document.getElementById('val-q1').textContent = `${state.q1 >= 0 ? '+' : '−'}${Math.abs(state.q1)} μC`;
+            document.getElementById('val-q1').className = `mono ${state.q1 >= 0 ? 'text-rose-300' : 'text-sky-300'}`;
+            document.getElementById('val-q2').textContent = `${state.q2 >= 0 ? '+' : '−'}${Math.abs(state.q2)} μC`;
+            document.getElementById('val-q2').className = `mono ${state.q2 >= 0 ? 'text-rose-300' : 'text-sky-300'}`;
+            document.getElementById('val-sep').textContent = `${state.separationCm.toFixed(1)} cm`;
+
+            document.getElementById('chk-parallelogram').checked = state.showParallelogram;
+            document.getElementById('chk-pulses').checked = state.showPulses;
+            document.getElementById('chk-lattice').checked = state.showLattice;
+            document.getElementById('chk-equipot').checked = state.showEquipotential;
+            document.getElementById('chk-labels').checked = state.showLabels;
+
+            document.getElementById('btn-probe-play').textContent = state.probePlaying ? 'Pause' : 'Play';
+            document.getElementById('slider-probe-s').value = state.probeS;
+            document.getElementById('val-probe-s').textContent = `${Math.round(state.probeS * 100)}%`;
+
+            // Highlight active preset button
+            document.querySelectorAll('.preset-btn').forEach(btn => {
+                const active = btn.dataset.preset === state.preset;
+                btn.className = active
+                    ? 'preset-btn py-1.5 px-2 rounded-xl text-[11px] font-semibold bg-sky-500/25 text-sky-200 border border-sky-400/50 transition'
+                    : 'preset-btn py-1.5 px-2 rounded-xl text-[11px] font-semibold bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700 transition';
+            });
+
+            // Hide q2/sep sliders if quadrupole preset is active in Stage 4
+            const hide2Charge = state.preset === 'quadrupole';
+            document.getElementById('ctrl-sliders').style.opacity = hide2Charge ? '0.4' : '1';
+            document.getElementById('ctrl-sliders').style.pointerEvents = hide2Charge ? 'none' : 'auto';
+        }
+
+        function setCameraPreset(theta, phi, radius) {
+            orbit.targetTheta = theta;
+            orbit.targetPhi = phi;
+            orbit.targetRadius = radius;
+        }
+
+        function bindUIEvents() {
+            // Stage Tabs
+            document.querySelectorAll('.stage-btn').forEach(btn => {
+                btn.addEventListener('click', () => applyStage(Number(btn.dataset.stage)));
+            });
+
+            // Camera Preset Buttons
+            document.getElementById('btn-view-iso').addEventListener('click', () => setCameraPreset(0.58, 1.15, 13.2));
+            document.getElementById('btn-view-xy').addEventListener('click', () => setCameraPreset(0.0, Math.PI / 2, 13.5));
+            document.getElementById('btn-view-top').addEventListener('click', () => setCameraPreset(0.0, 0.14, 14.0));
+            document.getElementById('btn-auto-orbit').addEventListener('click', () => {
+                state.autoOrbit = !state.autoOrbit;
+                orbit.autoOrbit = state.autoOrbit;
+                const dot = document.getElementById('orbit-dot');
+                dot.className = state.autoOrbit
+                    ? 'w-1.5 h-1.5 rounded-full bg-emerald-400 shadow shadow-emerald-400'
+                    : 'w-1.5 h-1.5 rounded-full bg-slate-500';
+            });
+
+            // Probe controls
+            document.getElementById('btn-probe-play').addEventListener('click', () => {
+                state.probePlaying = !state.probePlaying;
+                document.getElementById('btn-probe-play').textContent = state.probePlaying ? 'Pause' : 'Play';
+            });
+
+            document.getElementById('slider-probe-s').addEventListener('input', (e) => {
+                state.probePlaying = false;
+                document.getElementById('btn-probe-play').textContent = 'Play';
+                state.probeS = parseFloat(e.target.value);
+                document.getElementById('val-probe-s').textContent = `${Math.round(state.probeS * 100)}%`;
+                updateTangentProbe3D();
+            });
+
+            document.getElementById('btn-next-line').addEventListener('click', () => {
+                if (state.fieldLines.length === 0) return;
+                // Jump through field lines to inspect tangents in all 3D orientations
+                state.featuredLineIdx = (state.featuredLineIdx + Math.max(1, Math.floor(state.fieldLines.length / 7))) % state.fieldLines.length;
+                rebuildFieldLines3D();
+                updateTangentProbe3D();
+            });
+
+            document.getElementById('chk-parallelogram').addEventListener('change', (e) => {
+                state.showParallelogram = e.target.checked;
+                updateTangentProbe3D();
+            });
+
+            // Stage 1 single charge polarity toggle
+            document.getElementById('btn-pos-charge').addEventListener('click', () => {
+                state.singleSign = 1;
+                document.getElementById('btn-pos-charge').className = 'py-1.5 rounded-xl text-xs font-semibold bg-rose-500/25 text-rose-200 border border-rose-400/50 transition';
+                document.getElementById('btn-neg-charge').className = 'py-1.5 rounded-xl text-xs font-semibold bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700 transition';
+                rebuildScene(true);
+            });
+            document.getElementById('btn-neg-charge').addEventListener('click', () => {
+                state.singleSign = -1;
+                document.getElementById('btn-neg-charge').className = 'py-1.5 rounded-xl text-xs font-semibold bg-sky-500/25 text-sky-200 border border-sky-400/50 transition';
+                document.getElementById('btn-pos-charge').className = 'py-1.5 rounded-xl text-xs font-semibold bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700 transition';
+                rebuildScene(true);
+            });
+
+            // Preset buttons
+            document.querySelectorAll('.preset-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    applyPresetValues(btn.dataset.preset);
+                    rebuildScene(true);
+                });
+            });
+
+            // Charge & separation sliders
+            const onChargeSliderChange = () => {
+                state.q1 = parseInt(document.getElementById('slider-q1').value, 10);
+                state.q2 = parseInt(document.getElementById('slider-q2').value, 10);
+                state.separationCm = parseFloat(document.getElementById('slider-sep').value);
+                if (state.q1 === 0 && state.q2 === 0) {
+                    state.q1 = 10;
+                    showToast('At least one non-zero charge is required to generate an electric field.');
+                }
+                syncControlInputs();
+                rebuildScene(true);
+            };
+            document.getElementById('slider-q1').addEventListener('input', onChargeSliderChange);
+            document.getElementById('slider-q2').addEventListener('input', onChargeSliderChange);
+            document.getElementById('slider-sep').addEventListener('input', onChargeSliderChange);
+
+            // 3D Space vs 2D Textbook Slice Toggle
+            const btn3D = document.getElementById('btn-mode-3d');
+            const btn2D = document.getElementById('btn-mode-2d');
+            btn3D.addEventListener('click', () => {
+                state.mode3D = true;
+                btn3D.className = 'py-1.5 rounded-xl text-[11px] font-semibold bg-indigo-500/30 text-indigo-200 border border-indigo-400/50 transition';
+                btn2D.className = 'py-1.5 rounded-xl text-[11px] font-semibold bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700 transition';
+                setCameraPreset(0.55, 1.15, 13.4);
+                rebuildScene(true);
+            });
+            btn2D.addEventListener('click', () => {
+                state.mode3D = false;
+                btn2D.className = 'py-1.5 rounded-xl text-[11px] font-semibold bg-indigo-500/30 text-indigo-200 border border-indigo-400/50 transition';
+                btn3D.className = 'py-1.5 rounded-xl text-[11px] font-semibold bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700 transition';
+                setCameraPreset(0.0, Math.PI / 2, 13.2);
+                rebuildScene(true);
+            });
+
+            // Layer checkboxes
+            document.getElementById('chk-pulses').addEventListener('change', (e) => {
+                state.showPulses = e.target.checked;
+                rebuildFieldLines3D();
+            });
+            document.getElementById('chk-lattice').addEventListener('change', (e) => {
+                state.showLattice = e.target.checked;
+                rebuildVectorLattice3D();
+            });
+            document.getElementById('chk-equipot').addEventListener('change', (e) => {
+                state.showEquipotential = e.target.checked;
+                rebuildEquipotentials3D();
+            });
+            document.getElementById('chk-labels').addEventListener('change', (e) => {
+                state.showLabels = e.target.checked;
+                guidesGroup.visible = state.showLabels;
+                updateTangentProbe3D();
+            });
+
+            // Mobile Drawer Toggles
+            const theoryPanel = document.getElementById('theory-panel');
+            const controlsPanel = document.getElementById('controls-panel');
+
+            document.getElementById('mobile-toggle-theory').addEventListener('click', () => {
+                controlsPanel.classList.add('translate-x-[120%]');
+                theoryPanel.classList.toggle('-translate-x-[120%]');
+            });
+            document.getElementById('close-theory-mobile').addEventListener('click', () => {
+                theoryPanel.classList.add('-translate-x-[120%]');
+            });
+            document.getElementById('mobile-toggle-controls').addEventListener('click', () => {
+                theoryPanel.classList.add('-translate-x-[120%]');
+                controlsPanel.classList.toggle('translate-x-[120%]');
+            });
+            document.getElementById('close-controls-mobile').addEventListener('click', () => {
+                controlsPanel.classList.add('translate-x-[120%]');
+            });
+        }
+
+        /* =========================================================================
+         * 12. REAL-TIME ANIMATION LOOP (STARTED ON WINDOW LOAD)
+         * ========================================================================= */
+        let lastTime = 0;
+
+        function animate(timestamp) {
+            requestAnimationFrame(animate);
+            const dt = Math.min(0.05, (timestamp - lastTime) * 0.001 || 0.016);
+            lastTime = timestamp;
+
+            // Smooth orbital camera update
+            updateCameraTransform(false);
+
+            // Animate gliding test charge probe along the featured field line
+            if (state.probePlaying && state.fieldLines.length > 0) {
+                state.probeS += dt * 0.115;
+                if (state.probeS > 0.91) state.probeS = 0.09;
+                document.getElementById('slider-probe-s').value = state.probeS;
+                document.getElementById('val-probe-s').textContent = `${Math.round(state.probeS * 100)}%`;
+                updateTangentProbe3D();
+            }
+
+            // Animate directional flow pulses moving from + to - along all field lines
+            if (state.showPulses) {
+                for (let i = 0; i < state.pulseMarkers.length; i++) {
+                    const pm = state.pulseMarkers[i];
+                    pm.phase = (pm.phase + dt * pm.speed) % 1.0;
+                    const line = state.fieldLines[pm.lineIdx];
+                    const sample = sampleLineAtFraction(line, pm.phase);
+                    if (sample) pm.mesh.position.copy(sample.pos);
+                }
+            }
+
+            renderer.render(scene, camera);
+            updateProjectedLabels();
+        }
+
+        /* Initialize everything safely on window.onload */
+        window.onload = function () {
+            if (!initThree()) return;
+            bindUIEvents();
+            applyStage(2); // Launch directly into Module 2: The Tangent Rule in 3D
+            requestAnimationFrame(animate);
+        };
+    })();
+    </script>
+</body>
+</html>
